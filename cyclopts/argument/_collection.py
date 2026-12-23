@@ -427,7 +427,8 @@ class ArgumentCollection(list[Argument]):
                 pending_short_aliases.append(argument)
 
         if positional_index is not None:
-            if not argument._accepts_keywords or argument._enum_flag_type:
+            # Unlike a ``dict``, an abstract mapping also takes a positional value (e.g. a JSON object).
+            if not argument._accepts_keywords or argument._enum_flag_type or argument._is_abstract_mapping:
                 argument.index = positional_index
                 positional_index += 1
 

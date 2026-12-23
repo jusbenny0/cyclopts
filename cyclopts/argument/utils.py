@@ -176,7 +176,7 @@ def is_short_alias_eligible(argument: "Argument", immediate_parameter: Parameter
         return False
 
     # Only parameters that bind CLI input directly get a short; containers do not.
-    if argument._accepts_keywords and not argument._enum_flag_type:
+    if argument._accepts_keywords and not argument._enum_flag_type and not argument._is_abstract_mapping:
         return False
 
     return True

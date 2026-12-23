@@ -5,7 +5,7 @@ import operator
 import os
 import re
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from contextlib import suppress
 from datetime import timedelta, timezone
 from functools import partial, reduce
@@ -273,7 +273,7 @@ class Argument:
             hint_origin = {hint, origin}
 
             field_infos = get_field_infos(hint)
-            if dict in hint_origin:
+            if dict in hint_origin or self._is_abstract_mapping:
                 mapping_members.append(hint)
                 self._accepts_keywords = True
                 key_type, val_type = str, str
@@ -347,7 +347,7 @@ class Argument:
                 # :meth:`_convert` supersedes it.
                 self._missing_keys_checker = None
 
-        if self.parameter.choices and self._accepts_keywords and not any(dict in {h, get_origin(h)} for h in hints):
+        if self.parameter.choices and self._accepts_keywords and not self._accepts_arbitrary_keywords:
             raise ValueError(_CHOICES_UNSUPPORTED.format(hint=self.hint))
 
     def _update_lookup(self, field_infos: dict[str, FieldInfo]):
@@ -396,7 +396,20 @@ class Argument:
         return resolve_optional(self.hint)
 
     @property
+    def _is_abstract_mapping(self) -> bool:
+        """Whether the hint is a ``Mapping``/``MutableMapping`` whose keys can be given like a ``dict``'s.
+
+        Not for a union member, nor for non-``str`` keys (which a custom converter may handle).
+        """
+        if self.parameter.accepts_keys is False:
+            return False
+        hint = self.resolved_hint
+        return (get_origin(hint) or hint) in (Mapping, MutableMapping) and get_args(hint)[:1] in ((), (str,))
+
+    @property
     def _accepts_arbitrary_keywords(self) -> bool:
+        if self._is_abstract_mapping:
+            return True
         args = get_args(self.resolved_hint) if is_union(self.resolved_hint) else (self.resolved_hint,)
         return any(dict in (arg, get_origin(arg)) for arg in args)
 
@@ -594,7 +607,7 @@ class Argument:
             segment = trailing[i]
             hint = resolve_optional(hint)
 
-            if get_origin(hint) is dict:
+            if get_origin(hint) in (dict, Mapping, MutableMapping):
                 out.append(segment)
                 args = get_args(hint)
                 hint = args[1] if len(args) > 1 else str

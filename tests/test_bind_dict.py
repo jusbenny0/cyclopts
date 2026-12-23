@@ -1,9 +1,12 @@
+from collections.abc import Mapping, MutableMapping
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 import pytest
 
 from cyclopts import Parameter
-from cyclopts.exceptions import CoercionError, RepeatArgumentError
+from cyclopts.config import Dict
+from cyclopts.exceptions import CoercionError, MissingArgumentError, RepeatArgumentError
 
 
 @pytest.mark.parametrize(
@@ -20,6 +23,85 @@ def test_bind_dict_str_to_str(app, assert_parse_args, type_):
         pass
 
     assert_parse_args(foo, "foo --d.key_1='val1' --d.key-2='val2'", d={"key_1": "val1", "key-2": "val2"})
+
+
+@pytest.mark.parametrize(
+    "hint, tokens, expected",
+    [
+        (Mapping, "--d.a 1", {"a": "1"}),
+        (Mapping[str, int], "--d.a 1 --d.b 2", {"a": 1, "b": 2}),
+        (MutableMapping[str, int], "--d.a 1", {"a": 1}),
+        (Mapping[str, int] | None, "--d.a 1", {"a": 1}),
+        (Mapping[str, list[int]], "--d.a 1 --d.a 2", {"a": [1, 2]}),
+        (Mapping[str, Mapping[str, int]], "--d.a.b 1", {"a": {"b": 1}}),
+    ],
+)
+def test_bind_abstract_mapping_keys(app, hint, tokens, expected):
+    """An abstract mapping takes ``--d.key value``, like a ``dict``."""
+
+    @app.default
+    def main(*, d: hint):  # pyright: ignore[reportInvalidTypeForm]
+        return d
+
+    assert app(tokens, exit_on_error=False) == expected
+
+
+@pytest.mark.parametrize("hint", [Mapping[str, int], Mapping[str, int] | None])
+def test_bind_abstract_mapping_config(app, hint):
+    app.config = Dict({"d": {"a": 1}})
+
+    @app.default
+    def main(*, d: hint):  # pyright: ignore[reportInvalidTypeForm]
+        return d
+
+    assert app([], exit_on_error=False) == {"a": 1}
+
+
+@pytest.mark.parametrize("tokens", [["--foo.d.a", "1"], ["--foo", '{"d": {"a": 1}}']])
+def test_bind_abstract_mapping_dataclass_field(app, tokens):
+    @dataclass
+    class Foo:
+        d: Mapping[str, int]
+
+    @app.default
+    def main(*, foo: Foo):
+        return foo
+
+    assert app(tokens, exit_on_error=False) == Foo({"a": 1})
+
+
+@pytest.mark.parametrize("tokens", [['{"a": 1}'], ["--d", '{"a": 1}'], ["-d", '{"a": 1}']])
+def test_bind_abstract_mapping_whole_value(app, tokens):
+    """Taking keys doesn't cost an abstract mapping its positional value or its automatic short name."""
+
+    @app.default
+    def main(d: Annotated[Mapping[str, int], Parameter(short_alias=True)]):
+        return d
+
+    assert app(tokens, exit_on_error=False) == {"a": 1}
+
+
+def test_bind_abstract_mapping_non_str_keys_converter(app):
+    """Keys other than ``str`` are left to a custom converter."""
+
+    def converter(type_, tokens):
+        return {int(k): int(v) for k, v in (token.value.split("=") for token in tokens)}
+
+    @app.default
+    def main(d: Annotated[Mapping[int, int], Parameter(converter=converter)]):
+        return d
+
+    assert app(["--d", "1=2"], exit_on_error=False) == {1: 2}
+
+
+def test_bind_abstract_mapping_accepts_keys_false(app):
+    @app.default
+    def main(*, d: Annotated[Mapping[str, int], Parameter(accepts_keys=False)]):
+        return d
+
+    assert app(["--d", '{"a": 1}'], exit_on_error=False) == {"a": 1}
+    with pytest.raises(MissingArgumentError):
+        app(["--d.a", "1"], exit_on_error=False)
 
 
 def test_bind_dict_str_to_int_typing(app, assert_parse_args):

@@ -654,6 +654,8 @@ Cyclopts can populate dictionaries using keyword dot-notation:
    $ my_program 'Hello Cyclopts users!' --mapping.Hello Hey --mapping.users developers
    Hey Cyclopts developers!
 
+:class:`~collections.abc.Mapping` and :class:`~collections.abc.MutableMapping` annotations take keys the same way.
+
 The keys of a ``dict[str, bool]`` are flags: ``--mapping.key`` sets ``key`` to :obj:`True`, and ``--mapping.no-key`` sets it to :obj:`False` (see :attr:`.Parameter.negative_bool`).
 
 Due to the way of specifying keys, it is recommended to make dict parameters keyword-only; dicts **cannot** be populated positionally.
